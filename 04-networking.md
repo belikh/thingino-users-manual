@@ -100,6 +100,96 @@ Plug in the adapter and it should be recognized automatically.
 
 **Seekwave SWT6621S / SV6160LITE** USB dongles are supported on master builds (driver added November 2026).
 
+## 802.11s Mesh Networking
+
+**Available on ATBM6031/6031X WiFi chips (Wyze Cam v3, Wyze Cam Pan v2, Wyze Cam Floodlight v1 and compatible boards).**
+
+Thingino supports IEEE 802.11s wireless mesh networking. The ATBM6031 driver's private mac80211 stack includes mesh support that can be enabled at build time. When enabled, cameras can form multi-hop mesh networks without a central AP.
+
+### Enable at Build Time
+
+In `menuconfig` (Thingino Firmware -> Wireless Module):
+
+- `BR2_PACKAGE_WIFI_ATBM6031` or `BR2_PACKAGE_WIFI_ATBM6031X` (your camera's driver)
+- `BR2_PACKAGE_IW` (mesh interface management tool)
+
+The mesh feature is enabled by default in the ATBM6031/6031X driver configs in master branch.
+
+### Configure Mesh
+
+Add mesh settings to `/etc/thingino.json`:
+
+```json
+{
+  "wlan": {
+    "mesh": {
+      "enabled": true,
+      "ssid": "thingino-mesh",
+      "password": "your-mesh-password",
+      "ip": "10.0.0.1/24",
+      "hwmp": ""
+    }
+  }
+}
+```
+
+| Key | Description |
+|-----|-------------|
+| `enabled` | `true` to create `mesh0` interface on boot |
+| `ssid` | Mesh ID (like WiFi SSID, max 32 chars) |
+| `password` | SAE/WPA3 password (8-63 chars). Open mesh not recommended. |
+| `ip` | Static CIDR (e.g., `10.0.0.1/24`) or empty string for DHCP |
+| `hwmp` | Optional HWMP parameters as key=value pairs |
+
+On boot, `S36wireless` creates `mesh0` via `iw dev wlan0 interface add mesh0 type mesh`, starts `wpa_supplicant` with SAE authentication, brings up the interface, and applies IP/DHCP.
+
+### Mesh Management Commands
+
+```sh
+# Show mesh interface
+iw dev mesh0 link
+iw dev mesh0 station dump
+
+# Show mesh path table
+iw dev mesh0 mpath dump
+
+# Trigger path discovery
+iw dev mesh0 mesh path add <MAC> action PREQ
+
+# Show mesh peers
+iw dev mesh0 mesh peer dump
+
+# Show mesh configuration
+iw dev mesh0 mesh param dump
+```
+
+### Mesh Topology Tips
+
+- **Root portal**: One mesh node should have a wired uplink (or strong WiFi client connection) to act as the gateway
+- **Hop count**: HWMP defaults work for 3-4 hops; for larger meshes tune `mesh_hwmp_net_dia_traversal_time`
+- **Security**: Use SAE (WPA3) - the example config uses `key_mgmt=SAE`
+- **Channels**: All mesh nodes must be on the same channel (set via AP/STA config on `wlan0`)
+- **Mixed mode**: The radio can be in STA (client) mode on `wlan0` and mesh on `mesh0` simultaneously
+
+### Troubleshooting
+
+| Symptom | Check |
+|---------|-------|
+| `mesh0` not created | `CONFIG_MAC80211_ATBM_MESH=y` in driver config; `BR2_PACKAGE_IW=y` |
+| Mesh peers not connecting | Same SSID, same password, same channel, SAE enabled on all nodes |
+| No route to gateway | `iw dev mesh0 mpath dump` - verify path to root portal MAC exists |
+| High latency | Too many hops, weak links; check `iw dev mesh0 station dump` signal/RSSI |
+
+### Example: Three-Node Mesh
+
+```
+[Internet] --(wired)-- [Node A: mesh0=10.0.0.1/24] <--mesh--> [Node B: mesh0=10.0.0.2/24] <--mesh--> [Node C: mesh0=10.0.0.3/24]
+```
+
+All three cameras run Thingino with mesh enabled, same `ssid`/`password`. Node A has Ethernet or strong WiFi uplink. Nodes B and C hop through mesh to reach the internet.
+
+---
+
 ## mDNS / Bonjour Discovery
 
 Thingino cameras advertise themselves on the local network via mDNS (Bonjour/Avahi). The service type is `_thingino._tcp`, broadcast on the camera's HTTP port.
